@@ -1,0 +1,42 @@
+FROM maven:3.9.6-openjdk-17 AS build
+
+WORKDIR /app
+
+# Copy pom.xml first to leverage Docker layer caching
+COPY pom.xml .
+
+# Download dependencies
+RUN mvn dependency:go-offline -q
+
+# Copy source code
+COPY src/ ./src/
+
+# Build the application
+RUN mvn clean package -q -DskipTests
+
+# Runtime stage
+FROM openjdk:17-jdk-slim
+
+WORKDIR /app
+
+# Install Android SDK tools if needed
+RUN apt-get update && apt-get install -y wget unzip && \
+    wget -q https://dl.google.com/android/repository/commandlinetools-linux-9477386_latest.zip -O sdk-tools.zip && \
+    unzip sdk-tools.zip && \
+    mkdir -p /opt/android-sdk/cmdline-tools && \
+    mv cmdline-tools /opt/android-sdk/cmdline-tools/latest && \
+    rm sdk-tools.zip && \
+    apt-get remove -y wget unzip && \
+    rm -rf /var/lib/apt/lists/*
+
+# Set environment variables
+ENV ANDROID_HOME=/opt/android-sdk
+
+# Copy the JAR file from build stage
+COPY --from=build /app/target/*.jar app.jar
+
+# Expose port
+EXPOSE 8083
+
+# Run the application
+CMD ["java", "-jar", "app.jar"]
